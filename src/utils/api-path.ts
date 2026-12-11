@@ -24,12 +24,22 @@ export interface PageLocation {
     host: string
 }
 
+const isPageOrigin = (base: string, page: PageLocation): boolean => {
+    try {
+        return new URL(base).origin === `${page.protocol}//${page.host}`
+    } catch {
+        return false
+    }
+}
+
 /**
  * Where the WebSocket connects, by the same rule as the HTTP requests: the effective
  * `settings.baseUrl` (a URL set in the UI or VITE_API_BASE_URL) decides the mode.
- * - empty: the same-origin proxy, `ws(s)://<page host>/<prefix>/websocket`. The `wsUrl` of the
- *   core is ignored here: the core builds it from its DOMAIN, which would bypass the proxy;
- * - set: direct, the core's `wsUrl` when a response named one, else the baseUrl's own endpoint.
+ * - empty, or the page's own origin (a saved `http://localhost:5174`): the same-origin proxy,
+ *   `ws(s)://<page host>/<prefix>/websocket`, as the HTTP requests to that origin go. The `wsUrl`
+ *   of the core is ignored here: the core builds it from its DOMAIN, which would bypass the proxy;
+ * - another origin: direct, the core's `wsUrl` when a response named one, else the baseUrl's own
+ *   endpoint.
  * The token is never part of the URL: it goes in its own field (the `wsToken` of the response).
  */
 export const websocketUrl = (
@@ -39,7 +49,7 @@ export const websocketUrl = (
     coreWsUrl?: string,
 ): string => {
     const base = baseUrl.trim().replace(/\/+$/, '')
-    if (base === '') {
+    if (base === '' || isPageOrigin(base, page)) {
         const scheme = page.protocol === 'https:' ? 'wss' : 'ws'
         return `${scheme}://${page.host}/${prefix}/websocket`
     }

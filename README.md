@@ -51,10 +51,11 @@ VITE_API_PATH_PREFIX=internal/v1 pnpm dev
 **One mode for HTTP and WebSocket.** The effective base URL (the one in Settings, else `VITE_API_BASE_URL`) decides
 both:
 
-- **empty:** everything goes same-origin through the proxy, the WebSocket included
+- **empty, or this page's own origin** (`http://localhost:5174`): everything goes same-origin through the proxy, the
+  WebSocket included
   (`ws://localhost:5174/<prefix>/websocket`). The `wsUrl` that a response of the core names is not followed: the core
   builds it from its `DOMAIN`, so it would bypass the proxy;
-- **set:** requests go directly to that origin, and the WebSocket goes to the core's `wsUrl` (or to the base URL's
+- **another origin:** requests go directly to that origin, and the WebSocket goes to the core's `wsUrl` (or to the base URL's
   `/<prefix>/websocket`).
 
 The WS token is never in the URL: it is the `wsToken` of the response, in a field of its own.

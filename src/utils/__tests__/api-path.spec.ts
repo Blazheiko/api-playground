@@ -46,6 +46,15 @@ describe('websocketUrl: the mode follows the effective baseUrl, as HTTP does', (
         )
     })
 
+    it('goes through the proxy when baseUrl is the page origin itself (a saved setting)', () => {
+        expect(websocketUrl('http://localhost:5174', page, 'api', core)).toBe(
+            'ws://localhost:5174/api/websocket',
+        )
+        expect(websocketUrl('http://localhost:5174/', page, 'internal/v1', core)).toBe(
+            'ws://localhost:5174/internal/v1/websocket',
+        )
+    })
+
     it('goes direct when a baseUrl is set in the UI, though VITE_API_BASE_URL is empty', () => {
         // settings.baseUrl is the UI override here; the mode follows it, not the build variable.
         expect(websocketUrl('http://127.0.0.1:3000/', page, 'api')).toBe(
