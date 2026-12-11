@@ -1,6 +1,10 @@
 import mitt from 'mitt'
+import type { EventType } from 'mitt'
 
-export type Events = Record<string, unknown>
+export interface Events extends Record<EventType, unknown> {
+    broadcast: unknown
+    unauthorized: undefined
+}
 
 const emitter = mitt<Events>()
 

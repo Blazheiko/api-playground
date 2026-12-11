@@ -1,421 +1,133 @@
-# API Documentation Playground
+# API Playground
 
-Vue 3 application for interactive browsing and testing of API routes with a modern interface and advanced navigation capabilities.
+A developer tool for a [vibe-template](https://github.com/Blazheiko/vibe-template) core. It loads the route map
+(`GET /<prefix>/doc/routes`) and shows every HTTP and WebSocket route with its middleware, limits and schemas. You can
+call any route by hand, as one request or as a load run. Not meant for production.
 
-## 🚀 Quick Start
+Requirements: Node `^24.22.2` (`.nvmrc`), pnpm 9.
 
-### Requirements
+## Quick start
 
-1. **Node.js** 20.19.0 or higher (22.12.0+ is also supported)
-2. **API server** running at `http://127.0.0.1:8088`
+1. In the root of the core, start the backend with the route map on:
 
-### Installation and Setup
+    ```bash
+    APP_ENV=local DOC_PAGE=true CSRF_ALLOWED_ORIGINS=http://localhost:5173,http://localhost:5174 make dev-backend
+    ```
 
-```bash
-# Install dependencies
-npm install
+    Shell variables win over `packages/backend/.env`. The core serves `/doc/routes` only with `DOC_PAGE=true` and an
+    explicit `APP_ENV` of `local`, `development` or `dev`; anywhere else `DOC_PAGE=true` stops its start. While the
+    route is on, the core logs a warning. `CSRF_ALLOWED_ORIGINS` is needed for requests with a body (see
+    [Requests with a body](#requests-with-a-body-csrf)).
 
-# Start dev server
-npm run dev
-```
+2. Here:
 
-The application will be available at `http://localhost:5173`
+    ```bash
+    pnpm install
+    cp .env.example .env.local   # only when a value differs from the defaults
+    pnpm dev
+    ```
 
-## 📋 API Requirements
+3. Open `http://localhost:5174`.
 
-The API server must expose the following endpoint:
+### Another API prefix
 
-```
-GET http://127.0.0.1:8088/api/doc/routes
-```
-
-### Response Format
-
-```json
-{
-  "pathPrefix": "/api",
-  "httpRoutes": [
-    {
-      "prefix": "users",
-      "description": "User Management",
-      "middlewares": ["auth"],
-      "rateLimit": {
-        "windowMs": 60000,
-        "maxRequests": 100
-      },
-      "group": [
-        {
-          "url": "/users/:id",
-          "method": "get",
-          "description": "Get user by ID",
-          "handler": "getUserById",
-          "validator": "userIdSchema",
-          "rateLimit": {
-            "windowMs": 60000,
-            "maxRequests": 50
-          }
-        }
-      ]
-    }
-  ],
-  "wsRoutes": [],
-  "validationSchemas": {
-    "userIdSchema": {
-      "id": {
-        "type": "number",
-        "required": true,
-        "description": "User ID"
-      }
-    }
-  },
-  "responseTypes": {
-    "UserResponse": {
-      "name": "UserResponse",
-      "module": "types",
-      "fields": "{id: number, name: string}"
-    }
-  }
-}
-```
-
-### Nested Groups Support
-
-The API supports nested route groups for better organization:
-
-```json
-{
-  "httpRoutes": [
-    {
-      "prefix": "api",
-      "description": "API Routes",
-      "group": [
-        {
-          "prefix": "users",
-          "description": "User Management",
-          "group": [
-            {
-              "url": "/users/:id",
-              "method": "get",
-              "description": "Get user by ID"
-            }
-          ]
-        }
-      ]
-    }
-  ]
-}
-```
-
-## ✨ Key Features
-
-### Navigation and Organization
-
-- 📚 Automatic loading and display of API routes
-- 🗂️ Three-panel responsive layout:
-  - **Left Panel** (SiteNavigation) - tree navigation with groups and subgroups
-  - **Center Panel** - detailed route display with testing capabilities
-  - **Right Panel** (OnThisPage) - quick navigation to routes on the page
-- 🔍 Smart search across routes, descriptions, and handlers
-- 🌳 Support for nested route groups of any depth
-- 📱 Responsive design with mobile navigation
-- 🔗 Unique URL for each route
-
-### API Testing
-
-- 🧪 Interactive route testing directly from the interface
-- 📝 Support for all HTTP methods (GET, POST, PUT, PATCH, DELETE)
-- 🔧 Request headers configuration
-- 📊 Request body sending with JSON validation
-- ⏱️ Response time display
-- 📈 Multiple requests for load testing
-- 📉 Aggregated statistics (min/max/average response time)
-
-### Documentation
-
-- 📖 Detailed information for each route:
-  - HTTP method and URL
-  - Description and purpose
-  - URL parameters with types
-  - Validation schema for incoming data
-  - Response format with examples
-  - Rate limits (at route and group level)
-  - Middleware and their execution order
-- 🎨 Color-coded HTTP methods
-- 📋 Validation schemas with types and required fields
-
-### UI/UX
-
-- 🌓 Dark/Light theme with localStorage persistence
-- ⚡ Smooth animations and transitions
-- 🎯 Automatic scrolling to selected route
-- 🔄 Loading and error handling indicators
-- 📏 Custom thin scrollbars
-- 🎨 Modern design with Tailwind CSS
-
-## 🛠️ Tech Stack
-
-### Core
-
-- **Vue 3** (v3.5.22) - Composition API with `<script setup>`
-- **TypeScript** (v5.9.0) - Strict typing
-- **Pinia** (v3.0.3) - State management
-- **Vue Router** (v4.5.1) - Client-side routing
-
-### Styling & Build
-
-- **Tailwind CSS** (v3.4.0) - Utility-first CSS framework
-- **PostCSS** & **Autoprefixer** - CSS processing
-- **Vite** (v7.1.7) - Bundler and dev server
-- **Vue DevTools** (v8.0.2) - Development tools
-
-### Code Quality
-
-- **ESLint** (v9.33.0) - Code linting
-- **Prettier** (v3.6.2) - Code formatting
-- **Vue TSC** (v3.1.0) - Type checking
-
-## 📁 Project Structure
-
-```
-src/
-├── components/
-│   ├── api/                  # API display components
-│   │   ├── ApiHeader.vue     # Header with search and theme toggle
-│   │   ├── ApiGroup.vue      # Route group
-│   │   ├── ApiRoute.vue      # Single route details
-│   │   └── TestForm.vue      # API testing form
-│   ├── navigation/           # Navigation components
-│   │   ├── SiteNavigation.vue      # Left sidebar (tree navigation)
-│   │   ├── OnThisPage.vue          # Right sidebar (quick links)
-│   │   ├── RouteGroupsMenu.vue     # Route groups menu
-│   │   ├── TreeGroup.vue           # Tree group with nesting
-│   │   ├── MobileNavigation.vue    # Mobile navigation
-│   │   └── MobileGroupItem.vue     # Mobile group item
-│   └── icons/                # SVG icons
-├── composables/
-│   └── useTheme.ts          # Theme management composable
-├── stores/
-│   └── api-doc.ts           # Pinia store for API data management
-├── views/
-│   ├── ApiHomeView.vue      # Home page with all routes
-│   └── RouteDetailView.vue  # Route detail view page
-├── router/
-│   └── index.ts             # Vue Router configuration
-├── utils/
-│   └── apiHelpers.ts        # Helper functions
-├── assets/                  # Styles and assets
-│   ├── main.css
-│   ├── base.css
-│   └── api-doc.css
-├── App.vue                  # Root component
-└── main.ts                  # Application entry point
-```
-
-## 📖 Additional Documentation
-
-- [API-DOCUMENTATION.md](./API-DOCUMENTATION.md) - Detailed project structure and usage documentation
-- [API-TESTING-IMPROVEMENTS.md](./API-TESTING-IMPROVEMENTS.md) - API testing functionality improvement proposals
-- [ROADMAP.md](./ROADMAP.md) - Project development roadmap
-
-## 🔧 Configuration
-
-### Changing the API Endpoint
-
-If your API server is hosted elsewhere, update `target` in `vite.config.ts`:
-
-```typescript
-server: {
-  proxy: {
-    '/api': {
-      target: 'http://YOUR_API_URL',  // Replace with your URL
-      changeOrigin: true,
-      secure: false,
-    },
-  },
-}
-```
-
-### Theme Configuration
-
-Color scheme is configured in `tailwind.config.js`:
-
-```javascript
-theme: {
-  extend: {
-    colors: {
-      primary: {
-        50: '#eff6ff',
-        100: '#dbeafe',
-        // ... other shades
-      },
-    },
-  },
-}
-```
-
-Theme is automatically saved to `localStorage` and applied on next visit.
-
-## 📝 Scripts
+The prefix is part of every URL, `/doc/routes` included, so both sides name it:
 
 ```bash
-npm run dev          # Start dev server
-npm run build        # Build for production
-npm run preview      # Preview production build
-npm run type-check   # TypeScript type checking
-npm run lint         # Check and auto-fix code (ESLint)
-npm run format       # Format code (Prettier)
+# the core
+APP_ENV=local DOC_PAGE=true API_PATH_PREFIX=internal/v1 make dev-backend
+# here
+VITE_API_PATH_PREFIX=internal/v1 pnpm dev
 ```
 
-## 🚦 How It Works
+## Settings
 
-### 1. Data Loading
+| Variable               | Default                 | Meaning                                                                                                                                                                                                                 |
+| ---------------------- | ----------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `VITE_BACKEND_ORIGIN`  | `http://localhost:3000` | Where `vite` and `vite preview` proxy `/<prefix>`, HTTP and WebSocket. Read by `vite.config.ts` only.                                                                                                                   |
+| `VITE_API_PATH_PREFIX` | `api`                   | Must equal the core's `API_PATH_PREFIX`; it is the proxy rule and the prefix of every request.                                                                                                                          |
+| `VITE_API_BASE_URL`    | empty                   | Direct requests to another origin, without the proxy. **Leave it empty**: the route map does not load this way (see below). The Settings dialog can set a base URL at run time, and that value wins over this variable. |
 
-On application startup, Pinia store (`api-doc.ts`) automatically loads data from the API server:
+**One mode for HTTP and WebSocket.** The effective base URL (the one in Settings, else `VITE_API_BASE_URL`) decides
+both:
 
-```typescript
-// In ApiHomeView.vue
-onMounted(async () => {
-  if (apiStore.httpRouteGroups.length === 0) {
-    await apiStore.fetchRoutes()
-  }
-})
-```
+- **empty, or this page's own origin** (`http://localhost:5174`): everything goes same-origin through the proxy, the
+  WebSocket included
+  (`ws://localhost:5174/<prefix>/websocket`). The `wsUrl` that a response of the core names is not followed: the core
+  builds it from its `DOMAIN`, so it would bypass the proxy;
+- **another origin:** requests go directly to that origin, and the WebSocket goes to the core's `wsUrl` (or to the base URL's
+  `/<prefix>/websocket`).
 
-### 2. Data Processing
+The WS token is never in the URL: it is the `wsToken` of the response, in a field of its own.
 
-The store processes received data and creates two structures:
+**The route map loads only through the same-origin proxy.** The core answers `/doc/routes` without CORS headers, so
+a page on another origin cannot read it, and `CORS_ALLOWED_ORIGINS` does not change that. Direct mode works for the
+other routes only.
 
-- **Tree structure** (`httpRouteGroups`) - for navigation with nested groups
-- **Flat structure** (`flatHttpRoute`) - for quick access and search
+## Requests with a body (CSRF)
 
-### 3. Routing
+The proxy makes CORS irrelevant, but CSRF still applies. For `POST`, `PUT`, `PATCH` and `DELETE` the core checks:
 
-The application uses Vue Router with two main routes:
+- **the `Origin`.** The browser sends the playground's own (`http://localhost:5174`), and the proxy does not change
+  it. In dev the core trusts only its `APP_URL` and `FRONTEND_URL`, which is why the start command sets
+  `CSRF_ALLOWED_ORIGINS=http://localhost:5173,http://localhost:5174`;
+- **the `x-csrf-token` header.** Its value is the `csrfToken` of `GET /<prefix>/main/init`. The playground does not add
+  it for you: call that route first, then put the value into the request headers or the global headers (Settings).
 
-- `/` - home page with all routes
-- `/route/:routeId` - detailed view of a specific route
+## Troubleshooting
 
-### 4. Application State
+| What you see                                       | Cause and fix                                                                                                                                                                                                                                                                                                                          |
+| -------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| "Route map not found (404)"                        | Either the prefix is wrong or `/doc/routes` is off in the core. Wrong prefix: `VITE_API_PATH_PREFIX` differs from the core's `API_PATH_PREFIX`, and the 404 comes before any answer could say so. Route off: the core needs `DOC_PAGE=true` and `APP_ENV` `local` / `development` / `dev`.                                             |
+| "An HTML page came instead of JSON"                | An SPA fallback answered with `index.html` and 200, not the API. Either the request missed the proxy rule, or it reached the core under a prefix the core does not serve: with `SERVE_STATIC=true` the core answers unknown paths with its SPA. Align `VITE_API_PATH_PREFIX` with the core's `API_PATH_PREFIX` and clear the base URL. |
+| "Unsupported route map format version N"           | The core serves another format than this playground reads (version 1).                                                                                                                                                                                                                                                                 |
+| "Invalid /doc/routes answer: `<path>`"             | The answer does not fit format 1. `<path>` is the first bad field, for example `httpRoutes[2].group[0].url`: the core changed the format without raising `version`.                                                                                                                                                                    |
+| A yellow banner "The core serves the API prefix …" | The answer is fine but names another prefix than this build: set `VITE_API_PATH_PREFIX` to it.                                                                                                                                                                                                                                         |
+| `POST` answers `403` with `code: csrf_invalid`     | `reason: origin_mismatch`: `http://localhost:5174` is not in the core's `CSRF_ALLOWED_ORIGINS`. `reason: token_mismatch`: `x-csrf-token` is missing or stale; take a new one from `GET /<prefix>/main/init`.                                                                                                                           |
+| `Failed to fetch`                                  | The core is not running at `VITE_BACKEND_ORIGIN`, or Vite was not restarted after a change of the `.env` files: the proxy reads them at start.                                                                                                                                                                                         |
 
-State management through Pinia store includes:
+## Deployment
 
-- `searchTerm` - current search query
-- `currentRouteType` - route type (http/ws)
-- `expandedRoute` - expanded route ID
-- `activeRoute` - active route ID
-- `selectedRouteId` - selected route ID
+The playground is a local tool. `pnpm build` produces a static bundle with no proxy. Serve it only behind a reverse
+proxy that serves the files and proxies `/<prefix>` (HTTP and WebSocket) to the core **from the same origin**.
 
-### 5. Search and Filtering
+A core dev server reachable from the internet shows its whole route map (URLs, middleware, schemas, limits) to anyone
+who knows the address. Restrict `/<prefix>/doc/routes` there at the proxy (basic auth or an IP allowlist in Caddy /
+Dokploy), and test HTTP and WebSocket through that same restriction.
 
-Search works in real-time across:
+## The route map format
 
-- Route URL
-- Description
-- Handler name
-- Full URL (including prefixes)
+`GET /<prefix>/doc/routes` answers `{ version: 1, pathPrefix, httpRoutes, wsRoutes }`. The format is described in
+the core's documentation (backend → routing, "Response format (version 1)"). The client checks the whole answer
+before using it (`src/utils/routes-doc.ts`).
 
-## 🐛 Troubleshooting
+The full path of a route is built like this:
 
-### "Failed to fetch" Error
+- with a `contractPath`: `/<pathPrefix>/<contractPath>`, with no group prefixes, because the contract names the whole
+  path;
+- without one: `/<pathPrefix>/`, then the group prefixes, then its `url`.
 
-Make sure that:
+`src/utils/__tests__/fixtures/routes-doc.v1.json` is a copy of the core's reference answer
+(`packages/backend/src/vendor/utils/routing/__fixtures__/routes-doc.v1.json`). When the core changes that file, copy it
+here and keep `routes-doc.spec.ts` green. A new `version` needs a client change.
 
-1. API server is running at `http://127.0.0.1:8088`
-2. Endpoint `/api/doc/routes` is accessible
-3. Dev server was restarted after editing `vite.config.ts`
-4. CORS is configured correctly on the API server
+## Compatibility
 
-### Styles Not Applied
+Imported from vibe-template `dev` @ `c0e6078ccc0e7dce6c6394a04f8828f86937aa7b` (feat-423). The playground works with
+a core from that commit on. Older cores serve `/doc/routes` only with `APP_ENV=manual-test`, and their answer has no
+`version`.
 
-1. Ensure Tailwind CSS is installed
-2. Verify `tailwind.config.js` exists
-3. Restart the dev server
-4. Clear browser cache
+## Scripts
 
-### TypeScript Issues
+| Script                     | What it does                                                 |
+| -------------------------- | ------------------------------------------------------------ |
+| `pnpm dev`                 | Vite dev server on `:5174`, with the proxy                   |
+| `pnpm build` / `preview`   | Type check and static build / serve the build with the proxy |
+| `pnpm typecheck`           | `vue-tsc --build --force`                                    |
+| `pnpm lint` / `lint:check` | ESLint with fixes / without                                  |
+| `pnpm format:check`        | Prettier                                                     |
+| `pnpm test`                | Vitest, then the `eslint-rules/` suite on `node:test`        |
+| `pnpm check`               | All of the above, in order                                   |
 
-If you encounter type errors:
-
-```bash
-# Rebuild types
-npm run type-check
-
-# Restart TypeScript server in IDE
-```
-
-### Navigation Not Working
-
-1. Check that data is loaded (`apiStore.httpRouteGroups.length > 0`)
-2. Ensure routes have unique IDs
-3. Check browser console for errors
-
-## 🎯 Core Architecture Principles
-
-### Composition and Reusability
-
-The application uses Composition API and composables for reusable logic:
-
-```typescript
-// useTheme.ts - theme management
-export function useTheme() {
-  const isDark = ref(false)
-  const toggleTheme = () => {
-    /* ... */
-  }
-  return { isDark, toggleTheme }
-}
-```
-
-### Reactivity
-
-All logic is built on reactive computed properties:
-
-```typescript
-// Computed for filtering
-const filteredFlatRoutes = computed(() => {
-  if (!searchTerm.value) return flatHttpRoute.value
-  return flatHttpRoute.value.filter(/* filtering */)
-})
-```
-
-### Separation of Concerns
-
-- **Store** - data management and business logic
-- **Components** - display and user interaction
-- **Composables** - reusable logic
-- **Utils** - helper pure functions
-
-## 🚀 Extension Possibilities
-
-### Adding New Route Types
-
-The application supports HTTP and WebSocket routes. To add a new type:
-
-1. Add the type to `currentRouteType` in store
-2. Create computed properties for the new type
-3. Update UI to display new routes
-
-### Theme Customization
-
-Create your own color scheme in `App.vue` and `tailwind.config.js`
-
-### Adding New Fields
-
-Extend interfaces in `api-doc.ts` and update components to display new data
-
-## 📊 Project Statistics
-
-- **Components**: 13 Vue components
-- **Stores**: 1 Pinia store with full state management
-- **Composables**: 1 reusable composable
-- **Views**: 2 main views
-- **Support**: HTTP and WebSocket routes
-- **Typing**: Full TypeScript typing
-
-## 👨‍💻 Author
-
-**Blazheiko**
-
-## 📄 License
-
-MIT
+Internal notes (ideas, not current behaviour): [`docs/ROADMAP.md`](./docs/ROADMAP.md),
+[`docs/UI-UX-ANALYSIS.md`](./docs/UI-UX-ANALYSIS.md).
