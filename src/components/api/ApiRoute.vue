@@ -1,495 +1,646 @@
 <script setup lang="ts">
-import { ref, computed, nextTick } from 'vue'
-// import { useRouter } from 'vue-router'
-import type { ApiRoute } from '@/stores/api-doc'
+import { computed } from 'vue'
+import type { ApiRoute, ArkSchema, SchemaField } from '@/stores/api-doc'
 import { useApiStore } from '@/stores/api-doc'
+import { useApiTestingStore } from '@/stores/api-testing'
 import {
-  getMethodClass,
-  getTypeClass,
-  extractParameters,
-  formatRateLimit,
+    getJsonSchemaFields,
+    getJsonSchemaVariants,
+    type JsonSchemaVariant,
+} from '@/utils/json-schema-guards'
+import {
+    extractParameters,
+    formatBytes,
+    formatRateLimit,
+    getFieldTypeClass,
+    getMethodClass,
 } from '@/utils/api-helpers'
-import TestForm from './TestForm.vue'
-import TestFormWs from './TestFormWs.vue'
 
 interface Props {
-  route: ApiRoute
-  groupPrefix: string
+    route: ApiRoute
+    groupPrefix: string
 }
 
 const props = defineProps<Props>()
 
-// const router = useRouter()
 const apiStore = useApiStore()
+const testingStore = useApiTestingStore()
 
 const isExpanded = computed(() => apiStore.isRouteExpanded(props.route.id))
-const showTestForm = ref(false)
-const testFormRef = ref<InstanceType<typeof TestForm> | null>(null)
-
 const isWebSocket = computed(() => apiStore.currentRouteType === 'ws')
-
-// const fullUrl = computed(() => {
-//   if (isWebSocket.value) {
-//     return props.route.url || ''
-//   }
-
-//   // Используем уже вычисленный fullUrl из store, если он есть
-//   if (props.route.fullUrl) {
-//     return props.route.fullUrl
-//   }
-
-//   // Fallback к старой логике
-//   const url = props.route.url || ''
-//   const cleanUrl = url.startsWith('/') ? url : `/${url}`
-//   return `/${apiStore.pathPrefix}${cleanUrl}`
-// })
-
+const isSelected = computed(() => apiStore.isRouteSelected(props.route.id))
+const isTesting = computed(() => testingStore.isRouteUnderTest(props.route.id))
 const parameters = computed(() => extractParameters(props.route.url || ''))
-
 const methodDisplay = computed(() =>
-  isWebSocket.value ? 'WS' : (props.route.method || 'UNKNOWN').toUpperCase(),
+    isWebSocket.value ? 'WS' : (props.route.method || 'UNKNOWN').toUpperCase(),
 )
 const methodClass = computed(() =>
-  isWebSocket.value ? 'method-ws' : getMethodClass(props.route.method),
+    isWebSocket.value ? 'method-ws' : getMethodClass(props.route.method),
 )
+const inputSchema = computed(() => props.route.inputSchema ?? null)
+const querySchema = computed(() => props.route.querySchema ?? null)
+const outputSchema = computed(() => props.route.outputSchema ?? null)
 
-const responseTypeInfo = computed(() => {
-  if (!props.route.typeResponse) {
-    return null
-  }
+const isObjectSchema = (type: string) => type.trim().startsWith('{')
 
-  const typeData = apiStore.responseTypes[props.route.typeResponse]
-
-  if (typeData) {
-    return {
-      name: typeData.name,
-      module: typeData.module,
-      fields: typeData.fields, // TypeScript code as string
-      hasFields: typeData.fields && Object.keys(typeData.fields).length > 0,
+const parseObjectSchemaFields = (type: string) => {
+    const trimmed = type.trim()
+    if (!trimmed.startsWith('{') || !trimmed.endsWith('}')) {
+        return []
     }
-  }
 
-  return null
-})
+    const content = trimmed.slice(1, -1).trim()
+    if (!content) {
+        return []
+    }
 
-const validationSchema = computed(() => {
-  if (props.route.validator && apiStore.validationSchemas[props.route.validator]) {
-    return apiStore.validationSchemas[props.route.validator]
-  }
-  return null
-})
+    return content
+        .split(',')
+        .map((part) => part.trim())
+        .filter(Boolean)
+        .map((part) => {
+            const separatorIndex = part.indexOf(':')
+            if (separatorIndex === -1) {
+                return null
+            }
+
+            const name = part.slice(0, separatorIndex).trim()
+            const valueType = part.slice(separatorIndex + 1).trim()
+
+            return name && valueType ? { name, type: valueType } : null
+        })
+        .filter((field): field is { name: string; type: string } => Boolean(field))
+}
+
+const hasParsedObjectFields = (type: string) =>
+    isObjectSchema(type) && parseObjectSchemaFields(type).length > 0
+
+const getSchemaFields = (schema: ArkSchema | null): SchemaField[] => {
+    if (schema === null) return []
+    if (schema.fields.length > 0) return schema.fields
+    return getJsonSchemaFields(schema.jsonSchema)
+}
+
+const getSchemaVariants = (schema: ArkSchema | null): JsonSchemaVariant[] => {
+    if (schema === null) return []
+    return getJsonSchemaVariants(schema.jsonSchema)
+}
+
+const hasSchemaContent = (schema: ArkSchema | null): boolean => {
+    if (schema === null) return false
+    return (
+        getSchemaFields(schema).length > 0 ||
+        getSchemaVariants(schema).length > 0 ||
+        schema.expression.trim().length > 0
+    )
+}
+
+const shouldShowExpressionFallback = (schema: ArkSchema | null): boolean => {
+    if (schema === null) return false
+    return getSchemaFields(schema).length === 0 && getSchemaVariants(schema).length === 0
+}
 
 const routeRateLimit = computed(() => {
-  // Priority: route.rateLimit > route.groupRateLimit
-  const rateLimit = props.route.rateLimit || props.route.groupRateLimit
-  return formatRateLimit(rateLimit)
+    const rateLimit = props.route.rateLimit ?? props.route.groupRateLimit
+    return formatRateLimit(rateLimit)
 })
 
 const toggleExpanded = () => {
-  if (props.route.id === undefined || props.route.id === null) {
-    console.error('Route ID is undefined or null:', props.route)
-    return
-  }
+    apiStore.setSelectedRoute(props.route.id)
+    apiStore.setActiveRoute(props.route.id)
 
-  // Set selectedRoute when clicking on route
-  apiStore.setSelectedRoute(props.route.id)
-  apiStore.setActiveRoute(props.route.id)
-
-  if (isExpanded.value) {
-    apiStore.collapseAllRoutes()
-  } else {
-    apiStore.setExpandedRoute(props.route.id)
-  }
-}
-
-const toggleTestForm = async () => {
-  const wasExpanded = isExpanded.value
-  showTestForm.value = !showTestForm.value
-
-  if (showTestForm.value) {
-    // If route is not expanded, expand it first
-    if (!wasExpanded) {
-      apiStore.setExpandedRoute(props.route.id)
-      // Wait for DOM update after expanding route
-      await nextTick()
-    }
-
-    // Wait another tick for complete form rendering
-    await nextTick()
-
-    // Small delay to complete animations and ensure proper layout
-    setTimeout(() => {
-      scrollToTestForm()
-    }, 150)
-  }
-}
-
-const scrollToTestForm = () => {
-  // Сначала пробуем найти форму по ID (для HTTP или WebSocket)
-  const testFormElement =
-    document.getElementById('test-form') || document.getElementById('ws-test-form')
-  const element = testFormElement || (testFormRef.value && testFormRef.value.$el)
-
-  if (element) {
-    // Используем getBoundingClientRect для более точного позиционирования
-    const rect = element.getBoundingClientRect()
-    const mainContent = document.querySelector('main')
-
-    if (mainContent) {
-      // Вычисляем позицию для скролла так, чтобы элемент был в верхней части видимой области
-      const scrollTop = mainContent.scrollTop + rect.top - 100 // 100px отступ сверху
-
-      mainContent.scrollTo({
-        top: Math.max(0, scrollTop),
-        behavior: 'smooth',
-      })
+    if (isExpanded.value) {
+        apiStore.collapseAllRoutes()
     } else {
-      // Fallback к стандартному scrollIntoView
-      element.scrollIntoView({
-        behavior: 'smooth',
-        block: 'start',
-        inline: 'nearest',
-      })
+        apiStore.setExpandedRoute(props.route.id)
     }
-  }
 }
 
-// const goToRoute = () => {
-//   if (props.route.id === undefined || props.route.id === null) {
-//     console.error('Cannot navigate to route: Route ID is undefined or null:', props.route)
-//     return
-//   }
+const openTesting = () => {
+    if (!isExpanded.value) {
+        apiStore.setExpandedRoute(props.route.id)
+    }
 
-//   // Set selectedRoute before navigating to detail page
-//   apiStore.setSelectedRoute(props.route.id)
-//   apiStore.setActiveRoute(props.route.id)
-
-//   router.push({
-//     name: 'route-detail',
-//     params: {
-//       routeId: props.route.id.toString(),
-//     },
-//   })
-// }
+    testingStore.openTestingModal(props.route.id)
+}
 </script>
 
 <template>
-  <div
-    :id="`route-${route.id}`"
-    :class="[
-      'route-item border rounded-lg transition-shadow duration-200 fade-in scroll-mt-24',
-      'bg-white dark:bg-gray-800 dark:border-gray-700',
-      'flex flex-col', // Добавляем flex для лучшего управления высотой
-    ]"
-    :data-method="isWebSocket ? 'ws' : route.method"
-  >
-    <!-- Collapsed Header -->
     <div
-      :class="[
-        'route-collapsed p-4 cursor-pointer transition-colors duration-200',
-        'hover:bg-gray-50 dark:hover:bg-gray-700',
-      ]"
-      @click="toggleExpanded"
+        :id="`route-${route.id}`"
+        :class="[
+            'route-item scroll-mt-24 overflow-hidden rounded-xl border transition-all duration-200',
+            'bg-white dark:bg-slate-900/90 shadow-sm',
+            isSelected
+                ? 'border-primary-600 shadow-[0_0_0_1px_rgba(37,99,235,0.3)]'
+                : 'border-slate-200 dark:border-slate-700',
+            isTesting
+                ? 'ring-1 ring-amber-400 shadow-[0_0_0_1px_rgba(217,119,6,0.3)] dark:ring-amber-600'
+                : '',
+        ]"
+        :data-method="isWebSocket ? 'ws' : route.method"
     >
-      <div class="flex flex-col lg:flex-row lg:items-center gap-3 lg:gap-0 lg:justify-between">
-        <div class="flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-3 flex-1 min-w-0">
-          <div class="flex items-center gap-3 flex-wrap">
-            <span
-              :class="[
-                'px-3 py-1 text-xs font-semibold rounded-full border flex-shrink-0',
-                methodClass,
-              ]"
-            >
-              {{ methodDisplay }}
-            </span>
-            <!-- @click.stop="goToRoute" -->
-            <code
-              class="text-sm font-mono text-gray-800 dark:text-gray-200 bg-gray-100 dark:bg-gray-700 px-2 py-1 rounded break-all cursor-pointer hover:underline"
-            >
-              {{ route.fullUrl }}
-            </code>
-          </div>
-          <div class="flex-1 min-w-0">
-            <span class="text-gray-600 dark:text-gray-300 text-sm break-words">
-              {{ route.description || 'No description available' }}
-            </span>
-          </div>
-        </div>
-        <div class="flex items-center justify-between lg:justify-end gap-2 flex-shrink-0">
-          <div class="flex items-center gap-2 flex-wrap">
-            <span
-              v-if="route.validator"
-              class="px-2 py-1 text-xs bg-purple-100 dark:bg-purple-900 text-purple-800 dark:text-purple-200 rounded-full whitespace-nowrap"
-            >
-              Validated
-            </span>
-            <span
-              v-if="route.middleware"
-              class="px-2 py-1 text-xs bg-orange-100 dark:bg-orange-900 text-orange-800 dark:text-orange-200 rounded-full whitespace-nowrap"
-            >
-              Middleware
-            </span>
-            <span
-              v-if="routeRateLimit"
-              class="px-2 py-1 text-xs bg-red-100 dark:bg-red-900 text-red-800 dark:text-red-200 rounded-full whitespace-nowrap"
-            >
-              {{ routeRateLimit.formatted }}
-            </span>
-            <button
-              @click.stop="toggleTestForm"
-              class="px-3 py-1 text-xs bg-green-500 hover:bg-green-600 text-white rounded-full transition-colors duration-200 whitespace-nowrap focus:ring-2 focus:ring-green-300 focus:outline-none"
-            >
-              Test
-            </button>
-          </div>
-          <svg
+        <div
             :class="[
-              'expand-icon h-5 w-5 text-gray-400 dark:text-gray-500 flex-shrink-0 transition-transform duration-200',
-              { 'rotated rotate-180': isExpanded },
+                'route-collapsed px-4 py-3 transition-colors duration-200',
+                isExpanded
+                    ? 'bg-slate-50/90 dark:bg-slate-900/90'
+                    : 'hover:bg-slate-50/90 dark:hover:bg-slate-800/60',
             ]"
-            fill="none"
-            stroke="currentColor"
-            viewBox="0 0 24 24"
-          >
-            <path
-              stroke-linecap="round"
-              stroke-linejoin="round"
-              stroke-width="2"
-              d="M19 9l-7 7-7-7"
-            ></path>
-          </svg>
-        </div>
-      </div>
-    </div>
-
-    <!-- Expanded Details -->
-    <div v-show="isExpanded" class="route-details expanded px-4 pb-4 flex-1">
-      <div class="flex flex-col lg:grid lg:grid-cols-5 gap-6">
-        <div class="space-y-4 lg:col-span-2">
-          <div>
-            <h5 class="font-semibold text-gray-900 dark:text-gray-100 mb-2">Details</h5>
-            <div class="space-y-1 text-sm">
-              <div v-if="route.middleware" class="break-words">
-                <span class="font-medium text-gray-700 dark:text-gray-300">Middleware:</span>
-                <code class="text-orange-600 dark:text-orange-400 break-all">{{
-                  route.middleware
-                }}</code>
-              </div>
-              <div v-if="route.middlewares" class="break-words">
-                <span class="font-medium text-gray-700 dark:text-gray-300">Middlewares:</span>
-                <code class="text-orange-600 dark:text-orange-400 break-all">{{
-                  route.middlewares.join(', ')
-                }}</code>
-              </div>
-              <div v-if="routeRateLimit" class="break-words">
-                <span class="font-medium text-gray-700 dark:text-gray-300">Rate Limit:</span>
-                <span
-                  class="px-2 py-1 bg-red-100 dark:bg-red-900 text-red-800 dark:text-red-200 rounded text-xs font-mono"
-                >
-                  {{ routeRateLimit.formatted }}
-                </span>
-                <span class="text-gray-500 dark:text-gray-400 text-xs">
-                  {{ props.route.rateLimit ? '(overrides group limit)' : '(inherited from group)' }}
-                </span>
-              </div>
-            </div>
-          </div>
-
-          <!-- Validation Schema -->
-          <div v-if="validationSchema">
-            <h5 class="font-semibold text-gray-900 dark:text-gray-100 mb-2">Request Body</h5>
-            <div class="space-y-2 overflow-x-auto">
-              <div
-                v-for="(fieldInfo, fieldName) in validationSchema"
-                :key="fieldName"
-                class="border-l-2 border-gray-200 dark:border-gray-600 pl-3 py-2"
-              >
-                <div class="flex flex-wrap items-center gap-2 text-sm mb-1">
-                  <span
-                    :class="[
-                      'px-2 py-1 rounded text-xs font-mono font-semibold break-all',
-                      getTypeClass(fieldInfo.type),
-                    ]"
-                  >
-                    {{ fieldName }}
-                  </span>
-                  <span
-                    class="px-1.5 py-0.5 bg-gray-100 dark:bg-gray-700 text-gray-700 dark:text-gray-300 rounded text-xs"
-                  >
-                    {{ fieldInfo.type }}
-                  </span>
-                  <span
-                    :class="[
-                      'text-xs whitespace-nowrap',
-                      fieldInfo.required
-                        ? 'text-red-500 dark:text-red-400'
-                        : 'text-gray-400 dark:text-gray-500',
-                    ]"
-                  >
-                    {{ fieldInfo.required ? 'required' : 'optional' }}
-                  </span>
-                </div>
-                <div
-                  v-if="fieldInfo.description"
-                  class="text-gray-600 dark:text-gray-400 text-xs break-words mt-1"
-                >
-                  {{ fieldInfo.description }}
-                </div>
-              </div>
-            </div>
-          </div>
-
-          <!-- Parameters -->
-          <div v-if="parameters.length > 0">
-            <h5 class="font-semibold text-gray-900 dark:text-gray-100 mb-2">Parameters</h5>
-            <div class="space-y-2">
-              <div
-                v-for="param in parameters"
-                :key="param.name"
-                class="flex flex-wrap items-center gap-2 text-sm"
-              >
-                <span
-                  class="px-2 py-1 bg-blue-100 dark:bg-blue-900 text-blue-800 dark:text-blue-200 rounded text-xs font-mono break-all"
-                >
-                  {{ param.name }}
-                </span>
-                <span class="text-gray-500 dark:text-gray-400">{{ param.type }}</span>
-                <span
-                  :class="[
-                    'text-xs whitespace-nowrap',
-                    param.required
-                      ? 'text-red-500 dark:text-red-400'
-                      : 'text-gray-400 dark:text-gray-500',
-                  ]"
-                >
-                  {{ param.required ? 'required' : 'optional' }}
-                </span>
-              </div>
-            </div>
-          </div>
-        </div>
-
-        <div class="space-y-4 lg:col-span-3">
-          <!-- Response Format -->
-          <div>
-            <h5 class="font-semibold text-gray-900 dark:text-gray-100 mb-2">Response Format</h5>
-
-            <!-- Response Type Section -->
-            <div v-if="responseTypeInfo && responseTypeInfo.hasFields" class="space-y-4">
-              <div class="response-type-section">
-                <div class="flex items-center gap-2 mb-3">
-                  <span class="response-type-badge">{{ responseTypeInfo.name }}</span>
-                  <span class="text-sm text-gray-700 dark:text-gray-200 font-semibold">
-                    Response Type
-                  </span>
-                  <span class="text-xs text-gray-500 dark:text-gray-400">
-                    ({{ responseTypeInfo.module }})
-                  </span>
-                </div>
-
-                <!-- TypeScript Code Display -->
-                <div
-                  class="bg-gray-50 dark:bg-gray-800 rounded-lg border dark:border-gray-600 overflow-hidden"
-                >
-                  <div class="px-3 py-2 bg-gray-100 dark:bg-gray-700 border-b dark:border-gray-600">
-                    <span class="text-xs font-medium text-gray-600 dark:text-gray-400"
-                      >TypeScript Interface</span
-                    >
-                  </div>
-                  <pre
-                    class="p-4 text-sm font-mono text-gray-800 dark:text-gray-200 overflow-x-auto"
-                  ><code>{{ responseTypeInfo.fields }}</code></pre>
-                </div>
-              </div>
-
-              <div
-                class="p-3 bg-red-50 dark:bg-red-900 dark:bg-opacity-10 rounded-lg border border-red-200 dark:border-red-800"
-              >
-                <h6 class="text-sm font-semibold text-red-700 dark:text-red-400 mb-2">
-                  Example Error Response Format
-                </h6>
-                <pre
-                  class="text-xs bg-white dark:bg-gray-900 text-gray-800 dark:text-gray-200 p-3 rounded-md border dark:border-gray-600 overflow-x-auto"
-                ><code>{{ JSON.stringify({ status: "unauthorized", message: 'Session expired or not found' }, null, 2) }}</code></pre>
-              </div>
-            </div>
-
-            <!-- Fallback Response Format -->
-            <div v-else class="space-y-4">
-              <div v-if="responseTypeInfo" class="response-type-section">
-                <div class="flex items-center gap-2 mb-4">
-                  <span class="response-type-badge">{{ responseTypeInfo.name }}</span>
-                  <span class="text-sm text-gray-700 dark:text-gray-200 font-semibold">
-                    Response Type
-                  </span>
-                  <span class="text-xs text-gray-500 dark:text-gray-400">
-                    ({{ responseTypeInfo.module }})
-                  </span>
-                </div>
-                <div class="text-sm text-gray-600 dark:text-gray-300 italic">
-                  Type defined but no field details available
-                </div>
-              </div>
-
-              <div
-                class="p-3 bg-green-50 dark:bg-green-900 dark:bg-opacity-10 rounded-lg border border-green-200 dark:border-green-800"
-              >
-                <h6 class="text-sm font-semibold text-green-700 dark:text-green-400 mb-2">
-                  Success Response
-                </h6>
-                <pre
-                  class="text-xs bg-white dark:bg-gray-900 text-gray-800 dark:text-gray-200 p-3 rounded-md border dark:border-gray-600 overflow-x-auto"
-                ><code>{{ JSON.stringify({ status: 200, data: 'Success' }, null, 2) }}</code></pre>
-              </div>
-
-              <div
-                class="p-3 bg-red-50 dark:bg-red-900 dark:bg-opacity-10 rounded-lg border border-red-200 dark:border-red-800"
-              >
-                <h6 class="text-sm font-semibold text-red-700 dark:text-red-400 mb-2">
-                  Error Response
-                </h6>
-                <pre
-                  class="text-xs bg-white dark:bg-gray-900 text-gray-800 dark:text-gray-200 p-3 rounded-md border dark:border-gray-600 overflow-x-auto"
-                ><code>{{ JSON.stringify({ status: 400, message: 'Error' }, null, 2) }}</code></pre>
-              </div>
-            </div>
-          </div>
-        </div>
-      </div>
-
-      <!-- Duplicate Test Button -->
-      <div class="flex justify-center mt-3 pt-2 border-t border-gray-200 dark:border-gray-700">
-        <button
-          @click="toggleTestForm"
-          class="px-4 py-2 text-sm bg-green-500 hover:bg-green-600 text-white rounded-lg transition-colors duration-200 focus:ring-2 focus:ring-green-300 focus:outline-none flex items-center gap-2"
+            @click="toggleExpanded"
         >
-          <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-            <path
-              stroke-linecap="round"
-              stroke-linejoin="round"
-              stroke-width="2"
-              d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z"
-            ></path>
-          </svg>
-          {{ isWebSocket ? 'Test WebSocket API' : 'Test API' }}
-        </button>
-      </div>
+            <div class="flex items-center gap-3">
+                <!-- Method + URL + Description -->
+                <div class="min-w-0 flex-1">
+                    <div class="flex flex-wrap items-center gap-2">
+                        <span
+                            :class="[
+                                'rounded border px-2 py-0.5 text-xs font-semibold tracking-wider flex-shrink-0',
+                                methodClass,
+                            ]"
+                        >
+                            {{ methodDisplay }}
+                        </span>
+                        <code
+                            class="min-w-0 truncate text-sm font-medium text-slate-900 dark:text-slate-100"
+                        >
+                            {{ route.fullUrl }}
+                        </code>
+                        <span
+                            v-if="isTesting"
+                            class="hidden sm:inline rounded-full border border-amber-300 bg-amber-100 px-2 py-0.5 text-xs font-semibold uppercase tracking-wider text-amber-800 dark:border-amber-700 dark:bg-amber-950/60 dark:text-amber-200"
+                        >
+                            Testing
+                        </span>
+                        <span
+                            v-if="route.inputSchema || route.querySchema"
+                            class="hidden md:inline rounded-full border border-violet-200 bg-violet-50 px-2 py-0.5 text-xs font-semibold uppercase tracking-wider text-violet-700 dark:border-violet-800 dark:bg-violet-950/50 dark:text-violet-200"
+                        >
+                            Validated
+                        </span>
+                        <span
+                            v-if="routeRateLimit"
+                            class="hidden md:inline rounded-full border border-rose-200 bg-rose-50 px-2 py-0.5 text-xs font-semibold uppercase tracking-wider text-rose-700 dark:border-rose-800 dark:bg-rose-950/50 dark:text-rose-200"
+                        >
+                            {{ routeRateLimit.formatted }}
+                        </span>
+                    </div>
+                    <p
+                        v-if="route.description"
+                        class="mt-1 truncate text-xs text-slate-500 dark:text-slate-400 line-clamp-1"
+                    >
+                        {{ route.description }}
+                    </p>
+                </div>
 
-      <!-- Test Form Section -->
-      <TestForm
-        v-if="showTestForm && !isWebSocket"
-        ref="testFormRef"
-        :route="route"
-        :group-prefix="groupPrefix"
-      />
+                <!-- Actions -->
+                <div class="flex items-center gap-2 flex-shrink-0">
+                    <button
+                        type="button"
+                        class="inline-flex min-h-[32px] items-center justify-center gap-1.5 rounded-lg bg-slate-900 px-3 py-1.5 text-xs font-medium text-white transition hover:bg-slate-700 focus:outline-none focus:ring-2 focus:ring-primary-500 dark:bg-white dark:text-slate-900 dark:hover:bg-slate-200"
+                        @click.stop="openTesting"
+                    >
+                        <svg
+                            class="h-3.5 w-3.5"
+                            fill="none"
+                            stroke="currentColor"
+                            viewBox="0 0 24 24"
+                        >
+                            <path
+                                stroke-linecap="round"
+                                stroke-linejoin="round"
+                                stroke-width="2"
+                                d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z"
+                            ></path>
+                        </svg>
+                        <span class="hidden sm:inline">{{ isWebSocket ? 'WS Lab' : 'Test' }}</span>
+                    </button>
+                    <svg
+                        :class="[
+                            'h-4 w-4 flex-shrink-0 text-slate-400 transition-transform duration-200',
+                            { 'rotate-180': isExpanded },
+                        ]"
+                        fill="none"
+                        stroke="currentColor"
+                        viewBox="0 0 24 24"
+                    >
+                        <path
+                            stroke-linecap="round"
+                            stroke-linejoin="round"
+                            stroke-width="2"
+                            d="M19 9l-7 7-7-7"
+                        ></path>
+                    </svg>
+                </div>
+            </div>
+        </div>
 
-      <!-- WebSocket Test Form Section -->
-      <TestFormWs
-        v-else-if="showTestForm && isWebSocket"
-        ref="testFormWsRef"
-        :route="route"
-        :group-prefix="groupPrefix"
-      />
+        <div
+            v-show="isExpanded"
+            class="route-details expanded border-t border-slate-200/80 px-4 py-4 dark:border-slate-700/80"
+        >
+            <div class="grid gap-4 xl:grid-cols-[minmax(0,0.88fr)_minmax(0,1.12fr)]">
+                <section class="space-y-3">
+                    <div
+                        class="rounded-xl border border-slate-200 bg-slate-50 p-3 dark:bg-slate-800/70 dark:border-slate-700"
+                    >
+                        <h5
+                            class="mb-2 text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400"
+                        >
+                            Operational details
+                        </h5>
+                        <div class="space-y-2 text-sm">
+                            <div v-if="route.middlewares?.length" class="break-words">
+                                <span class="font-medium text-slate-700 dark:text-slate-200"
+                                    >Middlewares:</span
+                                >
+                                <code
+                                    class="ml-2 break-all text-orange-600 dark:text-orange-400 text-xs"
+                                    >{{ route.middlewares.join(', ') }}</code
+                                >
+                            </div>
+                            <div v-if="routeRateLimit" class="break-words">
+                                <span class="font-medium text-slate-700 dark:text-slate-200"
+                                    >Rate limit:</span
+                                >
+                                <span
+                                    class="ml-2 rounded-full bg-rose-100 px-2 py-0.5 text-xs font-medium text-rose-700 dark:bg-rose-950/50 dark:text-rose-200"
+                                >
+                                    {{ routeRateLimit.formatted }}
+                                </span>
+                                <span class="ml-2 text-xs text-slate-500 dark:text-slate-400">
+                                    {{ props.route.rateLimit ? 'route' : 'group' }}
+                                </span>
+                            </div>
+                            <div v-if="route.bodyLimits" class="break-words">
+                                <span class="font-medium text-slate-700 dark:text-slate-200"
+                                    >Body limit:</span
+                                >
+                                <span
+                                    v-if="route.bodyLimits.length === 0"
+                                    class="ml-2 text-xs text-slate-500 dark:text-slate-400"
+                                >
+                                    No allowed body types
+                                </span>
+                                <span
+                                    v-for="limit in route.bodyLimits"
+                                    :key="limit.kind"
+                                    class="ml-2 rounded-full bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-700 dark:bg-amber-950/50 dark:text-amber-200"
+                                >
+                                    {{ limit.kind }}: {{ formatBytes(limit.maxBytes) }}
+                                </span>
+                            </div>
+                            <div v-if="parameters.length">
+                                <h6
+                                    class="mb-1.5 text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400"
+                                >
+                                    Parameters
+                                </h6>
+                                <div class="flex flex-wrap gap-1.5">
+                                    <div
+                                        v-for="param in parameters"
+                                        :key="param.name"
+                                        class="rounded-xl border border-sky-200 bg-sky-50 px-2.5 py-1.5 text-xs dark:border-sky-800 dark:bg-sky-950/50"
+                                    >
+                                        <div class="font-semibold text-sky-700 dark:text-sky-200">
+                                            {{ param.name }}
+                                        </div>
+                                        <div class="mt-0.5 text-slate-500 dark:text-slate-400">
+                                            {{ param.type }} ·
+                                            {{ param.required ? 'required' : 'optional' }}
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+                            <p
+                                v-if="
+                                    !route.middlewares?.length &&
+                                    !routeRateLimit &&
+                                    !route.bodyLimits &&
+                                    !parameters.length
+                                "
+                                class="text-xs text-slate-400 dark:text-slate-500 italic"
+                            >
+                                No additional details
+                            </p>
+                        </div>
+                    </div>
+
+                    <div
+                        class="rounded-xl border border-slate-200 bg-slate-50 p-3 dark:bg-slate-800/70 dark:border-slate-700"
+                    >
+                        <h5
+                            class="mb-2 text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400"
+                        >
+                            Query schema
+                        </h5>
+                        <div v-if="hasSchemaContent(querySchema)" class="space-y-1.5">
+                            <div
+                                v-for="field in getSchemaFields(querySchema)"
+                                :key="field.name"
+                                class="border-l-2 border-emerald-200 pl-2.5 py-1 dark:border-emerald-700"
+                            >
+                                <div class="flex flex-wrap items-center gap-1.5 text-xs">
+                                    <span
+                                        :class="[
+                                            'rounded px-1.5 py-0.5 font-mono font-semibold',
+                                            getFieldTypeClass(field.type),
+                                        ]"
+                                    >
+                                        {{ field.name }}
+                                    </span>
+                                    <code
+                                        class="rounded bg-slate-200 px-1.5 py-0.5 text-xs dark:bg-slate-700"
+                                        >{{ field.type }}</code
+                                    >
+                                    <span
+                                        :class="
+                                            field.required
+                                                ? 'text-red-500 dark:text-red-400'
+                                                : 'text-slate-400 dark:text-slate-500'
+                                        "
+                                    >
+                                        {{ field.required ? 'required' : 'optional' }}
+                                    </span>
+                                </div>
+                            </div>
+                            <div
+                                v-for="variant in getSchemaVariants(querySchema)"
+                                :key="`query-${variant.label}`"
+                                class="rounded-md border border-emerald-200 bg-white/70 p-2 dark:border-emerald-800 dark:bg-slate-900/50"
+                            >
+                                <div
+                                    class="mb-1.5 text-xs font-semibold text-emerald-700 dark:text-emerald-200"
+                                >
+                                    {{ variant.label }}
+                                </div>
+                                <div class="space-y-1">
+                                    <div
+                                        v-for="field in variant.fields"
+                                        :key="`query-${variant.label}-${field.name}`"
+                                        class="flex flex-wrap items-center gap-1.5 text-xs"
+                                    >
+                                        <span
+                                            :class="[
+                                                'rounded px-1.5 py-0.5 font-mono font-semibold',
+                                                getFieldTypeClass(field.type),
+                                            ]"
+                                        >
+                                            {{ field.name }}
+                                        </span>
+                                        <code
+                                            class="rounded bg-slate-200 px-1.5 py-0.5 text-xs dark:bg-slate-700"
+                                            >{{ field.type }}</code
+                                        >
+                                        <span
+                                            :class="
+                                                field.required
+                                                    ? 'text-red-500 dark:text-red-400'
+                                                    : 'text-slate-400 dark:text-slate-500'
+                                            "
+                                        >
+                                            {{ field.required ? 'required' : 'optional' }}
+                                        </span>
+                                    </div>
+                                </div>
+                            </div>
+                            <pre
+                                v-if="shouldShowExpressionFallback(querySchema)"
+                                class="max-h-48 overflow-auto whitespace-pre-wrap break-words rounded bg-slate-200 p-2 text-xs text-slate-700 dark:bg-slate-700 dark:text-slate-200"
+                                >{{ querySchema?.expression }}</pre>
+                        </div>
+                        <p v-else class="text-xs italic text-slate-400 dark:text-slate-500">
+                            No query schema defined
+                        </p>
+                    </div>
+
+                    <div
+                        class="rounded-xl border border-slate-200 bg-slate-50 p-3 dark:bg-slate-800/70 dark:border-slate-700"
+                    >
+                        <h5
+                            class="mb-2 text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400"
+                        >
+                            Request schema
+                        </h5>
+                        <div v-if="hasSchemaContent(inputSchema)" class="space-y-1.5">
+                            <div
+                                v-for="field in getSchemaFields(inputSchema)"
+                                :key="field.name"
+                                class="border-l-2 border-slate-200 pl-2.5 py-1 dark:border-slate-600"
+                            >
+                                <div class="flex flex-wrap items-center gap-1.5 text-xs">
+                                    <span
+                                        :class="[
+                                            'rounded px-1.5 py-0.5 font-mono font-semibold',
+                                            getFieldTypeClass(field.type),
+                                        ]"
+                                    >
+                                        {{ field.name }}
+                                    </span>
+                                    <code
+                                        class="rounded bg-slate-200 px-1.5 py-0.5 text-xs dark:bg-slate-700"
+                                        >{{ field.type }}</code
+                                    >
+                                    <span
+                                        :class="
+                                            field.required
+                                                ? 'text-red-500 dark:text-red-400'
+                                                : 'text-slate-400 dark:text-slate-500'
+                                        "
+                                    >
+                                        {{ field.required ? 'required' : 'optional' }}
+                                    </span>
+                                </div>
+                            </div>
+                            <div
+                                v-for="variant in getSchemaVariants(inputSchema)"
+                                :key="`request-${variant.label}`"
+                                class="rounded-md border border-slate-200 bg-white/70 p-2 dark:border-slate-700 dark:bg-slate-900/50"
+                            >
+                                <div
+                                    class="mb-1.5 text-xs font-semibold text-slate-700 dark:text-slate-200"
+                                >
+                                    {{ variant.label }}
+                                </div>
+                                <div class="space-y-1">
+                                    <div
+                                        v-for="field in variant.fields"
+                                        :key="`request-${variant.label}-${field.name}`"
+                                        class="flex flex-wrap items-center gap-1.5 text-xs"
+                                    >
+                                        <span
+                                            :class="[
+                                                'rounded px-1.5 py-0.5 font-mono font-semibold',
+                                                getFieldTypeClass(field.type),
+                                            ]"
+                                        >
+                                            {{ field.name }}
+                                        </span>
+                                        <code
+                                            class="rounded bg-slate-200 px-1.5 py-0.5 text-xs dark:bg-slate-700"
+                                            >{{ field.type }}</code
+                                        >
+                                        <span
+                                            :class="
+                                                field.required
+                                                    ? 'text-red-500 dark:text-red-400'
+                                                    : 'text-slate-400 dark:text-slate-500'
+                                            "
+                                        >
+                                            {{ field.required ? 'required' : 'optional' }}
+                                        </span>
+                                    </div>
+                                </div>
+                            </div>
+                            <pre
+                                v-if="shouldShowExpressionFallback(inputSchema)"
+                                class="max-h-48 overflow-auto whitespace-pre-wrap break-words rounded bg-slate-200 p-2 text-xs text-slate-700 dark:bg-slate-700 dark:text-slate-200"
+                                >{{ inputSchema?.expression }}</pre>
+                        </div>
+                        <p v-else class="text-xs italic text-slate-400 dark:text-slate-500">
+                            No request schema defined
+                        </p>
+                    </div>
+                </section>
+
+                <section class="space-y-3">
+                    <div
+                        class="rounded-xl border border-slate-200 bg-slate-50 p-3 dark:bg-slate-800/70 dark:border-slate-700"
+                    >
+                        <h5
+                            class="mb-2 text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400"
+                        >
+                            Response schema
+                        </h5>
+                        <div v-if="hasSchemaContent(outputSchema)" class="space-y-1.5">
+                            <div
+                                v-for="field in getSchemaFields(outputSchema)"
+                                :key="field.name"
+                                class="border-l-2 border-blue-200 pl-2.5 py-1 dark:border-blue-700"
+                            >
+                                <div class="flex flex-wrap items-center gap-1.5 text-xs">
+                                    <span
+                                        :class="[
+                                            'rounded px-1.5 py-0.5 font-mono font-semibold',
+                                            getFieldTypeClass(field.type),
+                                        ]"
+                                    >
+                                        {{ field.name }}
+                                    </span>
+                                    <code
+                                        v-if="!hasParsedObjectFields(field.type)"
+                                        class="rounded bg-slate-200 px-1.5 py-0.5 text-xs dark:bg-slate-700"
+                                    >
+                                        {{ field.type }}
+                                    </code>
+                                    <span
+                                        :class="
+                                            field.required
+                                                ? 'text-red-500 dark:text-red-400'
+                                                : 'text-slate-400 dark:text-slate-500'
+                                        "
+                                    >
+                                        {{ field.required ? 'required' : 'optional' }}
+                                    </span>
+                                </div>
+
+                                <div
+                                    v-if="hasParsedObjectFields(field.type)"
+                                    class="mt-1.5 ml-1 space-y-1 border-l border-slate-200 pl-2.5 dark:border-slate-700"
+                                >
+                                    <div
+                                        v-for="nestedField in parseObjectSchemaFields(field.type)"
+                                        :key="`${field.name}-${nestedField.name}`"
+                                        class="flex flex-wrap items-center gap-1.5 text-xs"
+                                    >
+                                        <span
+                                            class="rounded bg-blue-50 px-1.5 py-0.5 font-mono font-semibold text-blue-700 dark:bg-blue-950/40 dark:text-blue-200"
+                                        >
+                                            {{ nestedField.name }}
+                                        </span>
+                                        <code
+                                            class="rounded bg-slate-200 px-1.5 py-0.5 text-[11px] text-slate-700 dark:bg-slate-700 dark:text-slate-200"
+                                        >
+                                            {{ nestedField.type }}
+                                        </code>
+                                    </div>
+                                </div>
+                            </div>
+                            <div
+                                v-for="variant in getSchemaVariants(outputSchema)"
+                                :key="`response-${variant.label}`"
+                                class="rounded-md border border-blue-200 bg-white/70 p-2 dark:border-blue-800 dark:bg-slate-900/50"
+                            >
+                                <div
+                                    class="mb-1.5 text-xs font-semibold text-blue-700 dark:text-blue-200"
+                                >
+                                    {{ variant.label }}
+                                </div>
+                                <div class="space-y-1">
+                                    <div
+                                        v-for="field in variant.fields"
+                                        :key="`response-${variant.label}-${field.name}`"
+                                        class="flex flex-wrap items-center gap-1.5 text-xs"
+                                    >
+                                        <span
+                                            :class="[
+                                                'rounded px-1.5 py-0.5 font-mono font-semibold',
+                                                getFieldTypeClass(field.type),
+                                            ]"
+                                        >
+                                            {{ field.name }}
+                                        </span>
+                                        <code
+                                            class="rounded bg-slate-200 px-1.5 py-0.5 text-xs dark:bg-slate-700"
+                                            >{{ field.type }}</code
+                                        >
+                                        <span
+                                            :class="
+                                                field.required
+                                                    ? 'text-red-500 dark:text-red-400'
+                                                    : 'text-slate-400 dark:text-slate-500'
+                                            "
+                                        >
+                                            {{ field.required ? 'required' : 'optional' }}
+                                        </span>
+                                    </div>
+                                </div>
+                            </div>
+                            <pre
+                                v-if="shouldShowExpressionFallback(outputSchema)"
+                                class="max-h-48 overflow-auto whitespace-pre-wrap break-words rounded bg-slate-200 p-2 text-xs text-slate-700 dark:bg-slate-700 dark:text-slate-200"
+                                >{{ outputSchema?.expression }}</pre>
+                        </div>
+                        <p v-else class="text-xs italic text-slate-400 dark:text-slate-500">
+                            No response schema defined
+                        </p>
+                    </div>
+
+                    <div
+                        class="rounded-xl border border-dashed border-slate-300 bg-white p-3 dark:border-slate-700 dark:bg-slate-900/50"
+                    >
+                        <div class="flex items-center justify-between gap-3">
+                            <div>
+                                <h5
+                                    class="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400"
+                                >
+                                    Testing workspace
+                                </h5>
+                                <p class="mt-1 text-xs text-slate-500 dark:text-slate-400">
+                                    Execute requests in a fullscreen workspace.
+                                </p>
+                            </div>
+                            <button
+                                type="button"
+                                class="inline-flex min-h-[32px] items-center justify-center gap-1.5 rounded-lg bg-primary-600 px-3 py-1.5 text-xs font-medium text-white transition hover:bg-primary-700 focus:outline-none focus:ring-2 focus:ring-primary-500"
+                                @click="openTesting"
+                            >
+                                Launch
+                            </button>
+                        </div>
+                    </div>
+                </section>
+            </div>
+        </div>
     </div>
-  </div>
 </template>
