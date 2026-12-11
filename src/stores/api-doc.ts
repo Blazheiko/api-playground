@@ -3,6 +3,8 @@ import { apiUrl } from '@/utils/api-path'
 import { ref, computed } from 'vue'
 import { useApiSettingsStore } from './api-settings'
 import { normalizePath } from '@/utils/api-helpers'
+import { API_PATH_PREFIX } from '@/utils/api-path'
+import { isRouteDocGroup, readRoutesDoc, type RouteDocNode } from '@/utils/routes-doc'
 
 export interface RouteParameter {
     name: string
@@ -37,7 +39,6 @@ export interface ApiRoute {
     url: string
     method: string
     description?: string
-    handler: null
     middlewares?: string[]
     rateLimit?: RateLimit
     groupRateLimit?: RateLimit
@@ -69,6 +70,15 @@ function isApiRoute(item: ApiRoute | ApiGroup): item is ApiRoute {
     return !isApiGroup(item)
 }
 
+/** The checked nodes of /doc/routes as the store's groups and routes (ids come later). */
+function toApiNodes(nodes: RouteDocNode[]): (ApiRoute | ApiGroup)[] {
+    return nodes.map((node): ApiRoute | ApiGroup =>
+        isRouteDocGroup(node)
+            ? { ...node, description: node.description ?? '', group: toApiNodes(node.group) }
+            : { ...node, id: 0, isSelected: false },
+    )
+}
+
 export const useApiStore = defineStore('api', () => {
     // State
     const httpRouteGroups = ref<ApiGroup[]>([])
@@ -78,6 +88,8 @@ export const useApiStore = defineStore('api', () => {
     const pathPrefix = ref<string>('')
     const isLoading = ref(false)
     const error = ref<string | null>(null)
+    /** The core serves another API prefix than VITE_API_PATH_PREFIX; the routes still load. */
+    const prefixWarning = ref<string | null>(null)
     const currentRouteType = ref<'http' | 'ws'>('http')
     const searchTerm = ref('')
     const expandedRoute = ref<number | null>(null) // Route ID
@@ -285,21 +297,23 @@ export const useApiStore = defineStore('api', () => {
     async function fetchRoutes() {
         isLoading.value = true
         error.value = null
+        prefixWarning.value = null
 
         try {
             const response = await fetch(
                 apiUrl(useApiSettingsStore().settings.baseUrl, 'doc/routes'),
             )
 
-            if (!response.ok) {
-                throw new Error(`HTTP error! status: ${response.status}`)
-            }
+            // The whole answer is checked first: a broken one is an error with its reason, never
+            // an empty catalogue.
+            const result = await readRoutesDoc(response, API_PATH_PREFIX)
+            if (!result.ok) throw new Error(result.error)
+            const doc = result.doc
+            prefixWarning.value = result.prefixWarning
 
-            const data = await response.json()
-
-            httpRouteGroups.value = mergeGroupsByPrefix(data.httpRoutes || [])
-            wsRouteGroups.value = mergeGroupsByPrefix(data.wsRoutes || [])
-            pathPrefix.value = normalizePath(data.pathPrefix || '')
+            httpRouteGroups.value = mergeGroupsByPrefix(toApiNodes(doc.httpRoutes))
+            wsRouteGroups.value = mergeGroupsByPrefix(toApiNodes(doc.wsRoutes))
+            pathPrefix.value = normalizePath(doc.pathPrefix)
 
             assignIdsToTreeRoutes(httpRouteGroups.value)
             assignIdsToTreeRoutes(wsRouteGroups.value)
@@ -485,6 +499,7 @@ export const useApiStore = defineStore('api', () => {
         pathPrefix,
         isLoading,
         error,
+        prefixWarning,
         currentRouteType,
         searchTerm,
         expandedRoute,

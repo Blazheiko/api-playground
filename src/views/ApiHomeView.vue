@@ -30,6 +30,15 @@ onMounted(async () => {
             <!-- Main Content Area -->
             <main class="flex-1 overflow-y-auto h-full min-w-0">
                 <div class="px-5 py-5 min-h-full">
+                    <!-- The core serves another API prefix than this build is set for -->
+                    <div
+                        v-if="apiStore.prefixWarning && !apiStore.error"
+                        role="alert"
+                        class="mb-4 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900 dark:border-amber-800 dark:bg-amber-950/30 dark:text-amber-200"
+                    >
+                        {{ apiStore.prefixWarning }}
+                    </div>
+
                     <!-- Loading State -->
                     <div
                         v-if="apiStore.isLoading"
