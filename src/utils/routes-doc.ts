@@ -168,7 +168,7 @@ export const NOT_FOUND_MESSAGE =
     'Route map not found (404): either the API prefix is wrong (VITE_API_PATH_PREFIX must equal the core API_PATH_PREFIX) or /doc/routes is off in the core (it needs DOC_PAGE=true and APP_ENV local, development or dev).'
 
 export const HTML_MESSAGE =
-    'An HTML page came instead of JSON: the request bypassed the proxy rule and got the SPA fallback. Check that VITE_API_PATH_PREFIX matches the proxy rule and the core API_PATH_PREFIX, and that baseUrl is empty (the route map loads only through the same-origin proxy).'
+    'An HTML page came instead of JSON: an SPA fallback answered, not the API. Either the request missed the proxy rule, or it reached the core under a prefix the core does not serve (with SERVE_STATIC=true the core answers unknown paths with its SPA). Check that VITE_API_PATH_PREFIX equals the core API_PATH_PREFIX and that baseUrl is empty (the route map loads only through the same-origin proxy).'
 
 /**
  * Reads the answer of `/doc/routes`: the error a person can act on (404, an HTML page, another
