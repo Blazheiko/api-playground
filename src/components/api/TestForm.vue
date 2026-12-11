@@ -6,6 +6,8 @@ import { formatResponseBody, scrollToResponse } from '@/utils/test-form-helpers'
 import { MAX_REQUESTS_PER_THREAD, MAX_THREADS, wsHandoffOf } from '@/utils/load-test'
 import { useLoadTest } from '@/composables/useLoadTest'
 import { useWebSocketConnection } from '@/composables/useWebSocketConnection'
+import { useApiSettingsStore } from '@/stores/api-settings'
+import { websocketUrl } from '@/utils/api-path'
 
 interface Props {
     route: ApiRoute
@@ -18,6 +20,7 @@ const props = withDefaults(defineProps<Props>(), {
 })
 
 const { setPendingWs } = useWebSocketConnection()
+const apiSettingsStore = useApiSettingsStore()
 
 const parameters = computed(() => extractParameters(props.route.url))
 const isBodyMethod = computed(() =>
@@ -40,7 +43,18 @@ const { testResult, isLoading, progress, progressPercentage, run, stop, clear } 
     threadCount,
     onSingleResponse: (outcome) => {
         const handoff = wsHandoffOf(outcome)
-        if (handoff) setPendingWs(handoff.url, handoff.token)
+        // Through the proxy unless a baseUrl is set: the core's wsUrl is built from its DOMAIN.
+        if (handoff) {
+            setPendingWs(
+                websocketUrl(
+                    apiSettingsStore.settings.baseUrl,
+                    window.location,
+                    undefined,
+                    handoff.url,
+                ),
+                handoff.token,
+            )
+        }
     },
 })
 

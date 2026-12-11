@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { toWsUrl } from '@/utils/api-path'
+import { websocketUrl } from '@/utils/api-path'
 import { computed, onMounted, ref } from 'vue'
 import type { ApiRoute } from '@/stores/api-doc'
 import { validateJSON } from '@/utils/api-helpers'
@@ -54,10 +54,8 @@ interface WsTestResult {
 const testResult = ref<WsTestResult | null>(null)
 
 onMounted(() => {
-    const settings = apiSettingsStore.settings
-    if (settings.baseUrl) {
-        wsUrl.value = toWsUrl(settings.baseUrl)
-    }
+    // The same mode as the HTTP requests: the proxy when baseUrl is empty, else direct.
+    wsUrl.value = websocketUrl(apiSettingsStore.settings.baseUrl, window.location)
 })
 
 const validateBody = () => {

@@ -17,3 +17,32 @@ export const toWsUrl = (httpUrl: string): string =>
         .trim()
         .replace(/^https:\/\//i, 'wss://')
         .replace(/^http:\/\//i, 'ws://')
+
+/** What `websocketUrl` needs of `window.location`. */
+export interface PageLocation {
+    protocol: string
+    host: string
+}
+
+/**
+ * Where the WebSocket connects, by the same rule as the HTTP requests: the effective
+ * `settings.baseUrl` (a URL set in the UI or VITE_API_BASE_URL) decides the mode.
+ * - empty: the same-origin proxy, `ws(s)://<page host>/<prefix>/websocket`. The `wsUrl` of the
+ *   core is ignored here: the core builds it from its DOMAIN, which would bypass the proxy;
+ * - set: direct, the core's `wsUrl` when a response named one, else the baseUrl's own endpoint.
+ * The token is never part of the URL: it goes in its own field (the `wsToken` of the response).
+ */
+export const websocketUrl = (
+    baseUrl: string,
+    page: PageLocation,
+    prefix: string = API_PATH_PREFIX,
+    coreWsUrl?: string,
+): string => {
+    const base = baseUrl.trim().replace(/\/+$/, '')
+    if (base === '') {
+        const scheme = page.protocol === 'https:' ? 'wss' : 'ws'
+        return `${scheme}://${page.host}/${prefix}/websocket`
+    }
+    if (coreWsUrl !== undefined && coreWsUrl.trim() !== '') return coreWsUrl.trim()
+    return `${toWsUrl(base)}/${prefix}/websocket`
+}
