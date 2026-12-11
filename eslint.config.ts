@@ -7,20 +7,13 @@ import {
 import pluginVue from 'eslint-plugin-vue'
 import pluginVitest from '@vitest/eslint-plugin'
 import skipFormatting from '@vue/eslint-config-prettier/skip-formatting'
-import { dirname, resolve } from 'node:path'
+import { dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import noBrandCast from '../../scripts/eslint-rules/no-brand-cast.mjs'
-import noJsonParseCast from '../../scripts/eslint-rules/no-json-parse-cast.mjs'
-
-// The local rules (scripts/eslint-rules) as one plugin: ESLint refuses two different objects
-// under the same plugin name for one file.
-const localRules = { rules: { 'no-brand-cast': noBrandCast } }
+import noJsonParseCast from './eslint-rules/no-json-parse-cast.mjs'
 
 const __dirname = dirname(fileURLToPath(import.meta.url))
-const monorepoRootDir = resolve(__dirname, '../..')
 
-// The type-aware presets scan .vue files from rootDir (default: cwd). Pin it to this
-// package so the root `pnpm lint` (cwd = repo root) sees the same files.
+// The type-aware presets scan .vue files from rootDir (default: cwd).
 configureVueProject({ rootDir: __dirname })
 
 export default defineConfigWithVueTs(
@@ -31,14 +24,15 @@ export default defineConfigWithVueTs(
         files: ['**/*.{ts,mts,tsx,vue}'],
     },
 
-    globalIgnores(['**/dist/**', '**/dist-ssr/**', '**/coverage/**', '**/*.js']),
+    // eslint-rules/ is plain JavaScript checked by its own node:test suite.
+    globalIgnores(['**/dist/**', '**/dist-ssr/**', '**/coverage/**', '**/*.js', 'eslint-rules/**']),
 
     {
         languageOptions: {
             parserOptions: {
                 projectService: true,
                 extraFileExtensions: ['.vue'],
-                tsconfigRootDir: monorepoRootDir,
+                tsconfigRootDir: __dirname,
             },
         },
     },
@@ -47,7 +41,7 @@ export default defineConfigWithVueTs(
     vueTsConfigs.strictTypeChecked,
     vueTsConfigs.stylisticTypeChecked,
     {
-        // The same type-import and exhaustiveness rules as the root eslint.config.ts.
+        // The same type-import and exhaustiveness rules as the core (vibe-template).
         files: ['**/*.{ts,mts,tsx,vue}'],
         rules: {
             '@typescript-eslint/switch-exhaustiveness-check': 'error',
@@ -83,50 +77,22 @@ export default defineConfigWithVueTs(
         },
     },
     {
-        // A Vite config loads before the `shared-source` condition applies, so
-        // `shared/*` there is shared/dist. Import the source by path (see frontend/vite.product.ts).
-        files: ['vite.config.ts', 'vitest.config.ts'],
-        rules: {
-            'no-restricted-imports': [
-                'error',
-                {
-                    patterns: [
-                        {
-                            regex: '^shared(/|$)',
-                            message:
-                                'A Vite config reads shared/dist through the package name: import ../shared/src/<module>/index instead (feat-193).',
-                        },
-                    ],
-                },
-            ],
-        },
-    },
-    {
-        files: ['eslint.config.ts', 'vite.sw.config.ts'],
+        files: ['eslint.config.ts'],
         languageOptions: {
             parserOptions: {
                 projectService: true,
                 allowDefaultProject: true,
-                tsconfigRootDir: monorepoRootDir,
+                tsconfigRootDir: __dirname,
             },
         },
     },
     {
-        // External JSON is parsed into `unknown` (parseJson of shared/utils) and narrowed,
-        // never cast: `JSON.parse(raw) as T` is banned outside tests (scripts/eslint-rules).
+        // External JSON is parsed into `unknown` (parseJson of utils/json) and narrowed,
+        // never cast: `JSON.parse(raw) as T` is banned outside tests (eslint-rules/).
         files: ['**/*.{ts,mts,tsx,vue}'],
         ignores: ['src/**/__tests__/**'],
         plugins: { 'json-boundary': { rules: { 'no-parse-cast': noJsonParseCast } } },
         rules: { 'json-boundary/no-parse-cast': 'error' },
-    },
-    {
-        // ADR 0007: a branded value comes from a guard, a schema or a constructor of
-        // shared/brand, never from a cast or a type predicate here; `as unknown as` stays only
-        // with a reason. The tests may cast (the rule skips them too, TEST_FILES).
-        files: ['**/*.{ts,mts,tsx,vue}'],
-        ignores: ['src/**/__tests__/**'],
-        plugins: { local: localRules },
-        rules: { 'local/no-brand-cast': 'error' },
     },
     {
         // A forgotten .only fails lint here too, not only the `test` script

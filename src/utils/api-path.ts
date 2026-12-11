@@ -1,7 +1,7 @@
-// The playground talks to a backend whose routes live under API_PATH_PREFIX.
-// vite.config.ts compiles it in as VITE_API_PATH_PREFIX (default "api"), so the route list, the health
-// check and the dev proxy do not assume /api.
-import { normalizeApiPrefix } from 'shared/api-prefix'
+// The playground talks to a core whose routes live under its API_PATH_PREFIX. VITE_API_PATH_PREFIX
+// (default "api") says the same here, so the route list, the health check and the proxy do not
+// assume /api.
+import { normalizeApiPrefix } from '@/utils/api-prefix'
 
 export { normalizeApiPrefix }
 

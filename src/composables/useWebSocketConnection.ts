@@ -10,9 +10,9 @@ import {
     type WsReplyEnvelope,
     type WsRequestEnvelope,
     type WsServiceHandlerName,
-} from 'shared/ws-client'
+} from '@/utils/ws-client'
 
-// The message envelope is the one the server and the app use (shared/ws-client).
+// The message envelope of the core (utils/ws-client, a copy of vibe-template shared/ws-client).
 
 /**
  * A WS request that did not succeed: the server answered with an error, or nothing
@@ -72,7 +72,7 @@ const validateMessage = (message: unknown): message is WsIncomingMessage => {
     return typeof event === 'string' && (!payload || typeof payload === 'object')
 }
 
-// Service events of the server (shared/ws-client, ADR 0006): one handler for each of them but
+// Service events of the server (utils/ws-client, ADR 0006 of the core): one handler for each of them but
 // `service:error`, which handleServiceError takes. The map must name every one.
 const serviceHandlers: Record<WsServiceHandlerName, (message: WsReplyEnvelope) => void> = {
     connection_ready: (message) => {

@@ -1,6 +1,6 @@
 import { defineStore } from 'pinia'
 import { ref, computed } from 'vue'
-import { parseJson } from 'shared/utils'
+import { parseJson } from '@/utils/json'
 
 const FALLBACK_BASE_URL = ''
 const BASE_URL = import.meta.env.VITE_API_BASE_URL?.trim() || FALLBACK_BASE_URL

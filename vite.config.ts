@@ -1,56 +1,36 @@
-import { existsSync, readFileSync } from 'node:fs'
 import { fileURLToPath, URL } from 'node:url'
-import { parseEnv } from 'node:util'
 
-import { defaultClientConditions, defineConfig, loadEnv } from 'vite'
+import { defineConfig, loadEnv } from 'vite'
 import vue from '@vitejs/plugin-vue'
 import vueDevTools from 'vite-plugin-vue-devtools'
-// The source, not the package: a config loads before the `shared-source` condition applies, so
-// `shared/dev-backend` would be shared/dist (feat-193, see frontend/vite.product.ts).
-import { assertSameApiPrefix, resolveDevBackend } from '../shared/src/dev-backend/index'
 
-const BACKEND_ENV_FILE = fileURLToPath(new URL('../backend/.env', import.meta.url))
+import { normalizeApiPrefix } from './src/utils/api-prefix'
+import { resolveBackendOrigin } from './src/utils/backend-origin'
 
 // https://vite.dev/config/
-export default defineConfig(({ command, mode }) => {
-    // One source for the backend address and the API prefix, as in frontend/vite.backend.ts:
-    // PORT, HOST and API_PATH_PREFIX from the shell, else packages/backend/.env. The
-    // proxy follows them and the prefix reaches the bundle as VITE_API_PATH_PREFIX; a different
-    // value set by hand fails here.
-    const backend = resolveDevBackend(
-        process.env,
-        existsSync(BACKEND_ENV_FILE) ? parseEnv(readFileSync(BACKEND_ENV_FILE, 'utf8')) : {},
-    )
-    // noUncheckedIndexedAccess: the variable may be unset (string | undefined).
-    const own = loadEnv(mode, process.cwd(), 'VITE_').VITE_API_PATH_PREFIX
-    assertSameApiPrefix(own, backend.prefix)
-    process.env.VITE_API_PATH_PREFIX = backend.prefix
+export default defineConfig(({ mode }) => {
+    // The shell wins over the .env files, as in Vite itself.
+    const env = { ...loadEnv(mode, process.cwd(), 'VITE_'), ...process.env }
+    const backendOrigin = resolveBackendOrigin(env.VITE_BACKEND_ORIGIN)
+    // The core's API_PATH_PREFIX: the proxy key here, and the prefix the bundle builds URLs with.
+    const prefix = normalizeApiPrefix(env.VITE_API_PATH_PREFIX)
+    process.env.VITE_API_PATH_PREFIX = prefix
+    // The same-origin proxy of `vite` and `vite preview`; a static build has none (README).
+    const proxy = {
+        // Covers HTTP and the WS endpoint `/<prefix>/websocket`.
+        [`/${prefix}`]: { target: backendOrigin, changeOrigin: true, ws: true },
+    }
     return {
-        // Same as the frontend (see frontend/vite.console.ts): the minifier drops these calls from
-        // the production bundle; dev keeps its logs. warn and error stay.
+        // The minifier drops these calls from the production bundle; dev keeps its logs. warn and
+        // error stay.
         esbuild: { pure: ['console.log', 'console.info', 'console.debug', 'console.trace'] },
         plugins: [vue(), vueDevTools()],
         resolve: {
             alias: {
                 '@': fileURLToPath(new URL('./src', import.meta.url)),
             },
-            // The dev server and Vitest read `shared` from its src/ (the `shared-source` export
-            // condition in packages/shared/package.json), so a change there needs no rebuild.
-            // `vite build` stays on dist/. Same as frontend/vite.shared-source.ts.
-            ...(command === 'serve'
-                ? { conditions: ['shared-source', ...defaultClientConditions] }
-                : {}),
         },
-        server: {
-            port: 5174,
-            proxy: {
-                // Covers HTTP and the WS endpoint `/<prefix>/websocket`.
-                [`/${backend.prefix}`]: {
-                    target: backend.origin,
-                    changeOrigin: true,
-                    ws: true,
-                },
-            },
-        },
+        server: { port: 5174, proxy },
+        preview: { port: 5174, proxy },
     }
 })

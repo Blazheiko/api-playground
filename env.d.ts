@@ -6,10 +6,12 @@ interface ViteTypeOptions {
 }
 
 interface ImportMetaEnv {
-    /** Backend origin; empty — same origin through the dev proxy. */
+    /** Backend origin for direct requests; empty — same origin through the proxy. */
     readonly VITE_API_BASE_URL?: string
-    /** Set by vite.config.ts from the backend API_PATH_PREFIX (default `api`), not by hand. */
+    /** The core's API_PATH_PREFIX (default `api`), normalized by vite.config.ts. */
     readonly VITE_API_PATH_PREFIX?: string
+    /** The proxy target of `vite` / `vite preview`; read by vite.config.ts only. */
+    readonly VITE_BACKEND_ORIGIN?: string
 }
 
 interface ImportMeta {

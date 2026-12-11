@@ -2,7 +2,6 @@ import { fileURLToPath } from 'node:url'
 import { mergeConfig, defineConfig } from 'vitest/config'
 import viteConfig from './vite.config'
 
-// A package-local module cache: the workspace-root one races with the other packages under `pnpm test`.
 export default defineConfig((env) =>
     mergeConfig(
         viteConfig(env),
@@ -11,6 +10,8 @@ export default defineConfig((env) =>
                 fsModuleCachePath: fileURLToPath(
                     new URL('./node_modules/.vitest-cache', import.meta.url),
                 ),
+                // eslint-rules/*.test.mjs run under node:test (the `test` script), not here.
+                include: ['src/**/*.{spec,test}.ts'],
                 environment: 'node',
                 // An unexpected console.error fails the test.
                 setupFiles: ['./src/__tests__/console-error-guard.ts'],

@@ -4,7 +4,8 @@
     "private": true,
     "type": "module",
     "engines": {
-        "node": "^24.22.2"
+        "node": "^24.22.2",
+        "pnpm": ">=9"
     },
     "keywords": [],
     "author": "Blazheiko",
@@ -17,16 +18,17 @@
         "type-check": "vue-tsc --build",
         "typecheck": "vue-tsc --build --force",
         "lint": "eslint . --fix",
-        "format": "prettier --write src/",
+        "format": "prettier --write .",
         "lint:check": "eslint .",
-        "test": "vitest run --allowOnly=false"
+        "test": "vitest run --allowOnly=false && node --test eslint-rules/*.test.mjs",
+        "format:check": "prettier --check .",
+        "check": "pnpm format:check && pnpm typecheck && pnpm lint:check && pnpm test && pnpm build"
     },
     "dependencies": {
         "@vue/devtools-api": "^8.2.1",
         "@vueuse/core": "^15.0.0",
         "mitt": "^3.0.1",
         "pinia": "^4.1.0",
-        "shared": "workspace:*",
         "vue": "^3.5.44",
         "vue-router": "^5.4.0"
     },
@@ -34,19 +36,47 @@
         "@tsconfig/node24": "^24.0.5",
         "@types/node": "^24.19.2",
         "@vitejs/plugin-vue": "^6.0.10",
+        "@vitest/eslint-plugin": "^1.6.28",
         "@vue/eslint-config-prettier": "^10.2.0",
         "@vue/eslint-config-typescript": "^14.9.0",
         "@vue/tsconfig": "^0.9.1",
         "autoprefixer": "^10.6.2",
+        "eslint": "^10.14.0",
         "eslint-plugin-vue": "~10.12.0",
         "jiti": "^2.7.0",
         "npm-run-all2": "^9.0.4",
         "postcss": "^8.5.32",
+        "prettier": "^3.9.10",
         "tailwindcss": "^3.4.19",
         "typescript": "6.0.3",
+        "typescript-eslint": "^8.72.1",
         "vite": "^7.3.7",
         "vite-plugin-vue-devtools": "^8.2.1",
         "vitest": "^5.0.5",
         "vue-tsc": "^3.3.14"
+    },
+    "description": "Developer tool: browse the route map of a vibe-template core (GET /<prefix>/doc/routes) and call its HTTP and WebSocket routes by hand.",
+    "packageManager": "pnpm@9.15.0",
+    "//pnpm.overrides": {
+        "@typescript-eslint/*": "Keep every @typescript-eslint package on the typescript-eslint line that supports TypeScript 6 (as in vibe-template); move together with typescript-eslint.",
+        "postcss-selector-parser@<6.1.5": "Security floor for a transitive dependency (from vibe-template, 2026-10-31); review 2027-03.",
+        "minimatch@<11.0.8, glob@>=9 <14.0.6": "Security floors for transitive dependencies (from vibe-template, 2026-12-03); review 2027-03.",
+        "cross-spawn@>=7 <7.1.0, ws@>=8 <8.23.0": "Security floors for transitive dependencies (from vibe-template, 2026-12-03); review 2027-03."
+    },
+    "pnpm": {
+        "onlyBuiltDependencies": [
+            "esbuild"
+        ],
+        "overrides": {
+            "@typescript-eslint/utils": "^8.72.1",
+            "@typescript-eslint/typescript-estree": "^8.72.1",
+            "@typescript-eslint/project-service": "^8.72.1",
+            "@typescript-eslint/tsconfig-utils": "^8.72.1",
+            "postcss-selector-parser@<6.1.5": "^6.1.5",
+            "minimatch@<11.0.8": "^11.0.8",
+            "glob@>=9 <14.0.6": "^14.0.6",
+            "cross-spawn@>=7 <7.1.0": "^7.1.0",
+            "ws@>=8 <8.23.0": "^8.23.0"
+        }
     }
 }
